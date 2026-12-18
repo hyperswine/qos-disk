@@ -1,0 +1,17 @@
+manifest = 2
+
+[app]
+id = "disk"
+name = "Disk"
+version = "1.0.0"
+kind = "desktop"
+
+[build]
+entry = "src/disk.fpr"
+target = "qos-portable"
+
+[sdk]
+version = "0.9.0"
+
+[permissions]
+"/sys/disk" = "read"

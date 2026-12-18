@@ -1,0 +1,44 @@
+# Intent: Disk, a QOS desktop app: read-only storage statistics.
+# Owns: periodic refresh of the statistics and the scrolling view.
+# Contract: init, update and view for the QOS Desktop SDK (`qos/desktop`, `qos/ui`).
+#
+# Needs permission to read /sys/disk (qos.toml). R refreshes now.
+
+D = use "qos/desktop".
+UI = use "qos/ui".
+
+Phase = Type (Loading | Ready | Failed String).
+
+init = ({rows = Nil, token = 1, busy = True, ticks = 0, phase = Loading,
+         w = 960, h = 530, focused = True, down = False, capture = 0 - 1, wheel = 0, scroll = 0,
+         dragY = 0, dragScroll = 0, dragged = False},
+        [D.Fetch 1 D.Disk]).
+
+update (D.Resize w h) m = fresh = UI.resize w h m; (UI.seek (rows fresh) fresh.scroll fresh, Nil).
+update (D.Focus active) m = (UI.focus active m, Nil).
+update D.Cancel m = (UI.focus m.focused m, Nil).
+update D.Tick m | not m.focused = (m, Nil).
+update (D.Key k) m | k == D.keyR = fetch m.
+update (D.Wheel dy dx) m = (UI.wheel (rows m) dy m, Nil).
+update (D.Pointer x y buttons) m = (UI.pointer (rows m) x y buttons m, Nil).
+update (D.Key k) m = (UI.keys (rows m) k m, Nil).
+update D.Tick m = case m.phase of
+    Ready -> if m.ticks >= 9 then fetch m else ({m | ticks = m.ticks + 1}, Nil)
+  | other -> (m, Nil).
+update (D.Arrived token result) m = if token != m.token or not m.busy then (m, Nil) else case result of
+    Ok (D.Lines lines label) -> fresh = {m | rows = lines, busy = False, phase = Ready};
+      (UI.seek (rows fresh) m.scroll fresh, Nil)
+  | Err why -> ({m | busy = False, phase = Failed why}, Nil)
+  | other -> ({m | busy = False, phase = Failed "invalid storage result"}, Nil).
+update other m = (m, Nil).
+
+view vp m = (UI.page vp "Disk" "Read-only storage statistics" (rows m) m, Nil, status m.phase).
+
+# ---- Helpers ----
+
+fetch m = if m.busy then (m, Nil) else
+  ({m | token = m.token + 1, busy = True, ticks = 0, phase = Loading}, [D.Fetch (m.token + 1) D.Disk]).
+rows m = UI.wrap m m.rows.
+status Loading = "Loading".
+status Ready = "Ready".
+status (Failed why) = "{why} - R RETRY".
